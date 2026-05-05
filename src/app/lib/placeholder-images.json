@@ -1,0 +1,23 @@
+
+{
+  "placeholderImages": [
+    {
+      "id": "therapist-1",
+      "description": "Professional therapist smiling",
+      "imageUrl": "https://picsum.photos/seed/therapist1/400/400",
+      "imageHint": "therapist person"
+    },
+    {
+      "id": "therapist-2",
+      "description": "Counsellor in office",
+      "imageUrl": "https://picsum.photos/seed/therapist2/400/400",
+      "imageHint": "doctor psychologist"
+    },
+    {
+      "id": "wellness-bg",
+      "description": "Calm zen background",
+      "imageUrl": "https://picsum.photos/seed/zen/1200/800",
+      "imageHint": "calm nature"
+    }
+  ]
+}
