@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState } from 'react';
@@ -6,6 +5,7 @@ import { useRouter } from 'next/navigation';
 import { Card, CardContent, CardHeader, CardTitle, CardFooter } from '@/components/ui/card';
 import { Button } from '@/components/ui/button';
 import { Check, ArrowLeft, QrCode, ShieldCheck, Zap } from 'lucide-react';
+import { createClient } from '@/utils/supabase/client';
 
 const plans = [
   {
@@ -37,7 +37,30 @@ const plans = [
 
 export default function Subscriptions() {
   const [selectedPlan, setSelectedPlan] = useState('Standard');
+  const [loading, setLoading] = useState(false);
   const router = useRouter();
+  const supabase = createClient();
+
+  const handleSubscribe = async () => {
+    setLoading(true);
+    const { data: { user } } = await supabase.auth.getUser();
+    if (user) {
+      const { error } = await supabase
+        .from('profiles')
+        .update({ tier: selectedPlan })
+        .eq('id', user.id);
+      
+      if (!error) {
+        alert(`Successfully subscribed to ${selectedPlan}!`);
+        router.push('/dashboard');
+      } else {
+        console.error('Error subscribing:', error);
+      }
+    } else {
+      router.push('/login');
+    }
+    setLoading(false);
+  };
 
   return (
     <div className="min-h-screen bg-background pb-12">
@@ -87,8 +110,12 @@ export default function Subscriptions() {
               </CardContent>
               {selectedPlan === plan.name && (
                 <CardFooter className="p-8 pt-0">
-                  <Button className="w-full h-14 rounded-2xl text-lg font-bold shadow-lg shadow-primary/20">
-                    Get Started <Zap className="ml-2 w-5 h-5" />
+                  <Button 
+                    className="w-full h-14 rounded-2xl text-lg font-bold shadow-lg shadow-primary/20"
+                    onClick={handleSubscribe}
+                    disabled={loading}
+                  >
+                    {loading ? 'Processing...' : `Get ${plan.name} Plan`} <Zap className="ml-2 w-5 h-5" />
                   </Button>
                 </CardFooter>
               )}

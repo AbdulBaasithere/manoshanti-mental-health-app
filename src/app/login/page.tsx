@@ -1,115 +1,162 @@
-
 'use client';
 
-import { useState, useEffect } from 'react';
 import { useRouter } from 'next/navigation';
-import { Button } from '@/components/ui/button';
-import { Input } from '@/components/ui/input';
-import { Card, CardContent, CardHeader, CardTitle, CardDescription } from '@/components/ui/card';
-import { Language, translations } from '@/lib/translations';
-import { Phone, ArrowRight, ShieldCheck } from 'lucide-react';
+import React, { useState } from 'react';
+import { createClient } from '@/utils/supabase/client';
 
 export default function LoginPage() {
-  const [phone, setPhone] = useState('');
-  const [otp, setOtp] = useState('');
-  const [step, setStep] = useState<'phone' | 'otp'>('phone');
-  const [lang, setLang] = useState<Language>('en');
   const router = useRouter();
 
-  useEffect(() => {
-    const saved = localStorage.getItem('manoshanti_lang') as Language;
-    if (saved) setLang(saved);
-  }, []);
+  const [email, setEmail] = useState('');
+  const [password, setPassword] = useState('');
+  const [error, setError] = useState<string | null>(null);
+  const [loading, setLoading] = useState(false);
 
-  const handleSendOtp = () => {
-    if (phone.length === 10) setStep('otp');
+  const supabase = createClient();
+
+  const handleSubmit = async (e: React.FormEvent) => {
+    e.preventDefault();
+    setError(null);
+
+    // Simple validation
+    if (!email || !password) {
+      setError('Please enter both email and password.');
+      return;
+    }
+
+    setLoading(true);
+
+    const { error } = await supabase.auth.signInWithPassword({
+      email,
+      password,
+    });
+
+    if (error) {
+      setError(error.message);
+      setLoading(false);
+      return;
+    }
+
+    router.push('/dashboard'); // change route if needed
   };
 
-  const handleVerify = () => {
-    if (otp.length === 6) {
-      router.push('/onboarding');
+  const handleGoogleLogin = async () => {
+    setError(null);
+    const { error } = await supabase.auth.signInWithOAuth({
+      provider: 'google',
+      options: {
+        redirectTo: `${location.origin}/auth/callback`,
+      },
+    });
+
+    if (error) {
+      setError(error.message);
     }
   };
 
   return (
-    <div className="min-h-screen bg-background flex flex-col items-center justify-center p-6">
-      <Card className="w-full max-w-md border-none shadow-2xl overflow-hidden rounded-[2rem]">
-        <div className="bg-primary h-2 w-full" />
-        <CardHeader className="text-center pt-10">
-          <div className="mx-auto w-12 h-12 bg-primary/10 rounded-full flex items-center justify-center mb-4">
-            <ShieldCheck className="text-primary w-6 h-6" />
+    <div className="min-h-screen bg-[#f6f7fb] flex items-center justify-center px-4">
+      <div className="w-full max-w-md text-center">
+
+        {/* Logo */}
+        <div className="flex items-center justify-center gap-2 mb-6">
+          <div className="w-6 h-6 bg-black rounded-sm"></div>
+          <h1 className="text-xl font-semibold text-gray-800">Manoshanti</h1>
+        </div>
+
+        {/* Heading */}
+        <h2 className="text-2xl font-semibold text-gray-800">
+          Welcome to ManoShanti ✨
+        </h2>
+        <p className="text-gray-500 text-sm mt-2 mb-6">
+          Everything that makes your Mental Health easy
+        </p>
+
+        {/* Error message */}
+        {error && (
+          <div className="mb-4 p-3 bg-red-100 text-red-700 rounded-lg text-sm text-left">
+            {error}
           </div>
-          <CardTitle className="text-2xl font-bold font-headline">
-            {step === 'phone' ? translations[lang].otpPrompt : 'Verify OTP'}
-          </CardTitle>
-          <CardDescription>
-            {step === 'phone' 
-              ? 'Enter your 10-digit mobile number' 
-              : `Enter the 6-digit code sent to +91 ${phone}`}
-          </CardDescription>
-        </CardHeader>
-        <CardContent className="p-8 space-y-6">
-          {step === 'phone' ? (
-            <div className="space-y-4">
-              <div className="relative">
-                <span className="absolute left-4 top-1/2 -translate-y-1/2 text-muted-foreground font-medium">
-                  +91
-                </span>
-                <Input
-                  type="tel"
-                  placeholder="00000 00000"
-                  className="pl-14 h-14 text-lg rounded-xl border-2 focus-visible:ring-primary"
-                  value={phone}
-                  onChange={(e) => setPhone(e.target.value.replace(/\D/g, '').slice(0, 10))}
-                />
-              </div>
-              <Button 
-                className="w-full h-14 text-lg rounded-xl"
-                disabled={phone.length !== 10}
-                onClick={handleSendOtp}
-              >
-                Get OTP <ArrowRight className="ml-2 w-5 h-5" />
-              </Button>
-            </div>
-          ) : (
-            <div className="space-y-4">
-              <div className="flex gap-2 justify-between">
-                {[...Array(6)].map((_, i) => (
-                  <Input
-                    key={i}
-                    className="w-12 h-14 text-center text-xl font-bold rounded-xl border-2"
-                    maxLength={1}
-                    value={otp[i] || ''}
-                    onChange={(e) => {
-                      const newOtp = otp.split('');
-                      newOtp[i] = e.target.value;
-                      setOtp(newOtp.join(''));
-                      if (e.target.value && i < 5) {
-                        (e.target.nextElementSibling as HTMLInputElement)?.focus();
-                      }
-                    }}
-                  />
-                ))}
-              </div>
-              <Button className="w-full h-14 text-lg rounded-xl" onClick={handleVerify}>
-                Verify & Continue
-              </Button>
-              <button 
-                onClick={() => setStep('phone')}
-                className="w-full text-center text-sm text-primary font-medium hover:underline"
-              >
-                Change mobile number
-              </button>
-            </div>
-          )}
-          
-          <div className="flex items-center gap-2 justify-center text-[10px] text-muted-foreground uppercase tracking-widest mt-4">
-            <span className="h-[1px] w-8 bg-border" />
-            Secure WhatsApp Login
-            <span className="h-[1px] w-8 bg-border" />
+        )}
+
+        {/* Google Button */}
+        <button
+          type="button"
+          disabled={loading}
+          className="w-full border rounded-lg py-2 flex items-center justify-center gap-2 bg-white hover:bg-gray-50 transition disabled:opacity-50 disabled:cursor-not-allowed"
+          onClick={handleGoogleLogin}
+        >
+          <img
+            src="https://www.svgrepo.com/show/475656/google-color.svg"
+            alt="Google"
+            className="w-5 h-5"
+          />
+          <span className="text-sm font-medium text-gray-700">
+            Continue with Google
+          </span>
+        </button>
+
+        {/* Divider */}
+        <div className="flex items-center gap-3 my-5">
+          <hr className="flex-1 border-gray-300" />
+          <span className="text-gray-400 text-sm">or</span>
+          <hr className="flex-1 border-gray-300" />
+        </div>
+
+        {/* Form */}
+        <form onSubmit={handleSubmit} className="space-y-4 text-left">
+          <div>
+            <label className="text-sm text-gray-600">Email</label>
+            <input
+              type="email"
+              placeholder="name@work-email.com"
+              className="w-full mt-1 px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              value={email}
+              onChange={(e) => setEmail(e.target.value)}
+            />
           </div>
-        </CardContent>
-      </Card>
+
+          <div>
+            <label className="text-sm text-gray-600">Password</label>
+            <input
+              type="password"
+              placeholder="Enter your password"
+              className="w-full mt-1 px-3 py-2 border rounded-lg focus:outline-none focus:ring-2 focus:ring-indigo-400"
+              value={password}
+              onChange={(e) => setPassword(e.target.value)}
+            />
+          </div>
+
+          <div className="text-right">
+            <button
+              type="button"
+              className="text-sm text-indigo-500 hover:underline"
+              onClick={() => router.push('/forgot-password')}
+            >
+              Forgot password?
+            </button>
+          </div>
+
+          <button
+            type="submit"
+            disabled={loading}
+            className="w-full bg-indigo-400 hover:bg-indigo-500 text-white py-2 rounded-lg transition disabled:opacity-50 disabled:cursor-not-allowed"
+          >
+            {loading ? 'Logging in...' : 'Continue with email'}
+          </button>
+        </form>
+
+        {/* Signup */}
+        <p className="text-sm text-gray-500 mt-5">
+          Don’t have an account?{' '}
+          <button
+            onClick={() => router.push('/signup')}
+            className="text-indigo-500 hover:underline"
+          >
+            Sign up
+          </button>
+        </p>
+      </div>
     </div>
   );
 }

@@ -7,6 +7,7 @@ import { Button } from '@/components/ui/button';
 import { Progress } from '@/components/ui/progress';
 import { Card, CardContent } from '@/components/ui/card';
 import { User, Shield, CheckCircle2 } from 'lucide-react';
+import { createClient } from '@/utils/supabase/client';
 
 const questions = [
   { id: 1, text: "How often have you felt stressed in the last week?", options: ["Rarely", "Sometimes", "Often", "Always"] },
@@ -33,11 +34,27 @@ export default function OnboardingQuiz() {
     }
   };
 
-  const handleComplete = () => {
-    localStorage.setItem('manoshanti_user', JSON.stringify({
-      username: username || 'Anonymous User',
-      tier: answers.filter(a => ['Always', 'Very Poor', 'Lonely', 'Overwhelming', 'Sad'].includes(a)).length > 2 ? 'Therapy Tier' : 'Self-Help Tier'
-    }));
+  const handleComplete = async () => {
+    const supabase = createClient();
+    const { data: { user } } = await supabase.auth.getUser();
+
+    if (user) {
+      const tier = answers.filter(a => ['Always', 'Very Poor', 'Lonely', 'Overwhelming', 'Sad'].includes(a)).length > 2 ? 'Therapy Tier' : 'Self-Help Tier';
+      
+      const { error } = await supabase
+        .from('profiles')
+        .update({
+          username: username || 'Anonymous User',
+          tier: tier,
+          language: localStorage.getItem('i18nextLng') || 'en'
+        })
+        .eq('id', user.id);
+
+      if (error) {
+        console.error('Error updating profile:', error);
+      }
+    }
+    
     router.push('/dashboard');
   };
 

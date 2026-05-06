@@ -9,20 +9,90 @@ import {
   Smile, Frown, Meh, MessageCircle, Calendar, Users, 
   ArrowRight, Heart, Brain, Zap, Sparkles 
 } from 'lucide-react';
+import { createClient } from '@/utils/supabase/client';
 
 export default function Dashboard() {
-  const [user, setUser] = useState({ username: 'Friend', tier: 'Basic' });
-  const [streak, setStreak] = useState(3);
+  const [user, setUser] = useState({ username: 'Friend', tier: 'Basic', id: '' });
+  const [streak, setStreak] = useState(0);
   const [moodSubmitted, setMoodSubmitted] = useState(false);
+  const [upcomingSession, setUpcomingSession] = useState<any>(null);
+  const [loading, setLoading] = useState(true);
+
+  const supabase = createClient();
 
   useEffect(() => {
-    const saved = localStorage.getItem('manoshanti_user');
-    if (saved) setUser(JSON.parse(saved));
+    async function loadData() {
+      const { data: { user: authUser } } = await supabase.auth.getUser();
+      if (authUser) {
+        // Fetch profile
+        const { data: profile } = await supabase
+          .from('profiles')
+          .select('*')
+          .eq('id', authUser.id)
+          .single();
+        
+        if (profile) {
+          setUser({ 
+            username: profile.username || 'Friend', 
+            tier: profile.tier || 'Basic',
+            id: profile.id
+          });
+          setStreak(profile.streak || 0);
+        }
+
+        // Fetch upcoming session
+        const { data: bookings } = await supabase
+          .from('bookings')
+          .select('*, therapists(*)')
+          .eq('user_id', authUser.id)
+          .eq('status', 'scheduled')
+          .gte('scheduled_at', new Date().toISOString())
+          .order('scheduled_at', { ascending: true })
+          .limit(1);
+        
+        if (bookings && bookings.length > 0) {
+          setUpcomingSession(bookings[0]);
+        }
+
+        // Check if mood already submitted today
+        const { data: moodToday } = await supabase
+          .from('mood_logs')
+          .select('id')
+          .eq('user_id', authUser.id)
+          .gte('logged_at', new Date().toISOString().split('T')[0])
+          .limit(1);
+        
+        if (moodToday && moodToday.length > 0) {
+          setMoodSubmitted(true);
+        }
+      }
+      setLoading(false);
+    }
+    loadData();
   }, []);
+
+  const handleMoodSubmit = async (score: number, label: string) => {
+    const { data: { user: authUser } } = await supabase.auth.getUser();
+    if (authUser) {
+      const { error } = await supabase
+        .from('mood_logs')
+        .insert({
+          user_id: authUser.id,
+          mood_score: score,
+          mood_label: label
+        });
+      
+      if (!error) {
+        setMoodSubmitted(true);
+        // Update streak logic could go here or via database trigger
+      }
+    }
+  };
 
   const MoodIcon = ({ score, icon: Icon, label }: any) => (
     <button 
-      onClick={() => setMoodSubmitted(true)}
+      onClick={() => handleMoodSubmit(score, label)}
+      disabled={moodSubmitted}
       className="flex flex-col items-center gap-2 group transition-all"
     >
       <div className={`w-14 h-14 rounded-full flex items-center justify-center transition-all ${moodSubmitted ? 'bg-muted' : 'bg-primary/5 group-hover:bg-primary group-hover:text-primary-foreground'}`}>
@@ -31,6 +101,10 @@ export default function Dashboard() {
       <span className="text-xs font-medium text-muted-foreground">{label}</span>
     </button>
   );
+
+  if (loading) {
+    return <div className="min-h-screen flex items-center justify-center">Loading...</div>;
+  }
 
   return (
     <div className="min-h-screen bg-background pb-24">
@@ -54,11 +128,11 @@ export default function Dashboard() {
           <CardContent className="p-6">
             {!moodSubmitted ? (
               <div className="flex justify-between items-center py-2">
-                <MoodIcon icon={Frown} label="Stressed" />
-                <MoodIcon icon={Meh} label="Anxious" />
-                <MoodIcon icon={Meh} label="Okay" />
-                <MoodIcon icon={Smile} label="Good" />
-                <MoodIcon icon={Smile} label="Happy" />
+                <MoodIcon score={1} icon={Frown} label="Stressed" />
+                <MoodIcon score={2} icon={Meh} label="Anxious" />
+                <MoodIcon score={3} icon={Meh} label="Okay" />
+                <MoodIcon score={4} icon={Smile} label="Good" />
+                <MoodIcon score={5} icon={Smile} label="Happy" />
               </div>
             ) : (
               <div className="text-center py-4 space-y-2 animate-in zoom-in duration-300">
@@ -115,21 +189,33 @@ export default function Dashboard() {
               View All <ArrowRight className="w-3 h-3" />
             </Link>
           </div>
-          <Card className="border-none shadow-sm">
-            <CardContent className="p-6 flex items-center gap-4">
-              <div className="w-14 h-14 bg-secondary rounded-2xl flex flex-col items-center justify-center text-primary">
-                <span className="text-xs font-bold uppercase">Oct</span>
-                <span className="text-xl font-bold">24</span>
-              </div>
-              <div className="flex-1 space-y-1">
-                <p className="font-bold">Dr. Anjali Sharma</p>
-                <p className="text-xs text-muted-foreground">Clinical Psychologist • 04:00 PM</p>
-              </div>
-              <Button size="icon" variant="secondary" className="rounded-xl">
-                <Calendar className="w-5 h-5" />
-              </Button>
-            </CardContent>
-          </Card>
+          {upcomingSession ? (
+            <Card className="border-none shadow-sm">
+              <CardContent className="p-6 flex items-center gap-4">
+                <div className="w-14 h-14 bg-secondary rounded-2xl flex flex-col items-center justify-center text-primary">
+                  <span className="text-xs font-bold uppercase">
+                    {new Date(upcomingSession.scheduled_at).toLocaleString('default', { month: 'short' })}
+                  </span>
+                  <span className="text-xl font-bold">
+                    {new Date(upcomingSession.scheduled_at).getDate()}
+                  </span>
+                </div>
+                <div className="flex-1 space-y-1">
+                  <p className="font-bold">{upcomingSession.therapists.name}</p>
+                  <p className="text-xs text-muted-foreground">
+                    {upcomingSession.therapists.specializations[0]} • {new Date(upcomingSession.scheduled_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })}
+                  </p>
+                </div>
+                <Button size="icon" variant="secondary" className="rounded-xl">
+                  <Calendar className="w-5 h-5" />
+                </Button>
+              </CardContent>
+            </Card>
+          ) : (
+            <Card className="border-none shadow-sm p-6 text-center text-muted-foreground text-sm">
+              No upcoming sessions.
+            </Card>
+          )}
         </section>
 
         <section className="bg-primary/5 p-6 rounded-3xl space-y-4 border border-primary/10">

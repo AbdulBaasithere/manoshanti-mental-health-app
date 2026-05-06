@@ -1,4 +1,3 @@
-
 'use client';
 
 import { useState, useRef, useEffect } from 'react';
@@ -9,6 +8,7 @@ import { ScrollArea } from '@/components/ui/scroll-area';
 import { ArrowLeft, Send, Sparkles, Brain } from 'lucide-react';
 import { aiChatWellnessSupport } from '@/ai/flows/ai-chat-wellness-support';
 import { detectCrisis } from '@/ai/flows/crisis-detection-escalation';
+import { createClient } from '@/utils/supabase/client';
 
 type Message = {
   role: 'user' | 'ai' | 'system';
@@ -17,13 +17,43 @@ type Message = {
 };
 
 export default function AIChatPage() {
-  const [messages, setMessages] = useState<Message[]>([
-    { role: 'ai', content: "Namaste! I'm Shanti, your AI companion. I'm here to listen and help you work through any stress or anxiety. How are you feeling today?", time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
-  ]);
+  const [messages, setMessages] = useState<Message[]>([]);
   const [input, setInput] = useState('');
   const [isLoading, setIsLoading] = useState(false);
+  const [userId, setUserId] = useState<string | null>(null);
   const scrollRef = useRef<HTMLDivElement>(null);
   const router = useRouter();
+  const supabase = createClient();
+
+  useEffect(() => {
+    async function initChat() {
+      const { data: { user } } = await supabase.auth.getUser();
+      if (user) {
+        setUserId(user.id);
+        
+        // Load history
+        const { data: history } = await supabase
+          .from('messages')
+          .select('*')
+          .eq('user_id', user.id)
+          .is('therapist_id', null)
+          .order('created_at', { ascending: true });
+        
+        if (history && history.length > 0) {
+          setMessages(history.map(m => ({
+            role: m.role as any,
+            content: m.content,
+            time: new Date(m.created_at).toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
+          })));
+        } else {
+          setMessages([
+            { role: 'ai', content: "Namaste! I'm Shanti, your AI companion. I'm here to listen and help you work through any stress or anxiety. How are you feeling today?", time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' }) }
+          ]);
+        }
+      }
+    }
+    initChat();
+  }, []);
 
   useEffect(() => {
     if (scrollRef.current) {
@@ -31,8 +61,17 @@ export default function AIChatPage() {
     }
   }, [messages]);
 
+  const saveMessage = async (role: string, content: string) => {
+    if (!userId) return;
+    await supabase.from('messages').insert({
+      user_id: userId,
+      role,
+      content
+    });
+  };
+
   const handleSend = async () => {
-    if (!input.trim() || isLoading) return;
+    if (!input.trim() || isLoading || !userId) return;
 
     const userMsg: Message = { 
       role: 'user', 
@@ -44,24 +83,31 @@ export default function AIChatPage() {
     setInput('');
     setIsLoading(true);
 
+    await saveMessage('user', input);
+
     try {
       // Crisis Check
       const crisisRes = await detectCrisis({ message: input });
       if (crisisRes.isCrisis) {
+        const systemMsg = "I'm concerned about what you're saying. It sounds like you might be in crisis. Would you like me to connect you with an emergency human therapist right now?";
         setMessages(prev => [...prev, {
           role: 'system',
-          content: "I'm concerned about what you're saying. It sounds like you might be in crisis. Would you like me to connect you with an emergency human therapist right now?",
+          content: systemMsg,
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }]);
+        await saveMessage('system', systemMsg);
       } else {
         // Normal CBT Response
-        const lang = (localStorage.getItem('manoshanti_lang') as any) || 'en';
+        const lang = (localStorage.getItem('i18nextLng') as any) || 'en';
         const res = await aiChatWellnessSupport({ userMessage: input, language: lang });
+        
         setMessages(prev => [...prev, {
           role: 'ai',
           content: res.aiResponse,
           time: new Date().toLocaleTimeString([], { hour: '2-digit', minute: '2-digit' })
         }]);
+        
+        await saveMessage('ai', res.aiResponse);
       }
     } catch (error) {
       console.error(error);
